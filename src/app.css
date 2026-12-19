@@ -835,7 +835,7 @@
   background: var(--brand-wash); color: var(--brand);
 }
 .care-log-water .care-log-icon, .care-log-rain .care-log-icon { background: var(--info-wash); color: var(--info-ink); }
-.care-log-photo { display: block; margin-top: var(--sp-2); max-width: 100%; max-height: 260px; border-radius: var(--radius-sm); }
+img.care-log-photo { display: block; margin-top: var(--sp-2); max-width: 100%; max-height: 260px; border-radius: var(--radius-sm); }
 .care-log-del {
   width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
   background: none; color: var(--muted);
