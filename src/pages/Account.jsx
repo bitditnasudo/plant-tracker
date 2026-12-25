@@ -370,7 +370,7 @@ export default function Account() {
             <div className="row-icon"><KeyRound size={18} /></div>
             <div className="grow">
               Perenual API key
-              <small>Optional — unlocks online search of 10,000+ species in Add Plant. Free key at perenual.com (Developer API).</small>
+              <small>Optional — unlocks online search of 10,000+ species in Add Plant. Free key at perenual.com (Developer API). Stays on this device: it isn’t synced to Drive or included in exports.</small>
             </div>
           </div>
         </div>
@@ -411,7 +411,7 @@ export default function Account() {
             <div className="row-icon"><KeyRound size={18} /></div>
             <div className="grow">
               Gemini API key
-              <small>Optional — generates stylized 3D icons for your plants. Get a free key at aistudio.google.com/apikey (a Gemini Pro subscription alone doesn’t include API access).</small>
+              <small>Optional — generates stylized 3D icons for your plants. Get a free key at aistudio.google.com/apikey (a Gemini Pro subscription alone doesn’t include API access). Stays on this device: it isn’t synced to Drive or included in exports.</small>
             </div>
           </div>
         </div>

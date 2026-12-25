@@ -13,6 +13,7 @@ import { syncCalendarReminders, clearCalendarReminders } from './calendarSync.js
 import { fetchWindSensitivity } from './perenual.js'
 import { deriveWindSensitivityFromCatalog } from './schedule.js'
 import { mergeStates, differsFromRemote, prepareImport, stampPlant, nowIso } from './merge.js'
+import { stripSecrets, keepDeviceSecrets } from './secrets.js'
 
 export { mergeStates }
 
@@ -56,10 +57,13 @@ function migratePlan(plan) {
   }
 }
 
-// keys can be baked in via .env.local (VITE_GEMINI_KEY / VITE_PERENUAL_KEY);
-// the Account fields override them when filled
-const ENV_GEMINI = import.meta.env.VITE_GEMINI_KEY || ''
-const ENV_PERENUAL = import.meta.env.VITE_PERENUAL_KEY || ''
+// For `npm run dev` only, keys can be baked in via .env.local
+// (VITE_GEMINI_KEY / VITE_PERENUAL_KEY); the Account fields override them.
+// import.meta.env.DEV is false in a production build, so the bundler drops
+// these reads and a deployed bundle never carries a key, even if the
+// variables are set in Vercel. Keys never sync either: see secrets.js.
+const ENV_GEMINI = import.meta.env.DEV ? (import.meta.env.VITE_GEMINI_KEY || '') : ''
+const ENV_PERENUAL = import.meta.env.DEV ? (import.meta.env.VITE_PERENUAL_KEY || '') : ''
 
 const todayIso = () => formatISO(new Date(), { representation: 'date' })
 
@@ -317,7 +321,8 @@ export function StoreProvider({ children }) {
     await writeBlobs(blobs)
     skipDirty.current += 1
     setState(cur => {
-      const { state: m } = mergeStates(cur, merged)
+      const { state: raw } = mergeStates(cur, merged)
+      const m = keepDeviceSecrets(raw, cur.settings, merged.settings)
       return { ...m, plan: migratePlan({ ...DEFAULT_STATE.plan, ...m.plan }) }
     })
     setCustomCatalog(merged.customCatalog || [])
@@ -332,14 +337,18 @@ export function StoreProvider({ children }) {
   // prepareImport() makes sure it wins the merge there.
   const replaceAll = useCallback(async data => {
     if (!data?.state) throw new Error('Invalid data file')
-    const prepared = prepareImport(data.state, latest.current.state)
+    // a backup's keys (older ones may hold them) never overwrite this device's
+    const prepared = prepareImport(stripSecrets(data.state), latest.current.state)
     const blobs = { planImage: data.blobs?.planImage || null, icons: data.blobs?.icons || {}, photos: data.blobs?.photos || {}, model: data.blobs?.model || null }
     await writeBlobs(blobs)
+    const restored = keepDeviceSecrets(
+      { ...prepared, settings: { ...DEFAULT_STATE.settings, ...prepared.settings } },
+      latest.current.state.settings, data.state.settings,
+    )
     setState({
-      ...DEFAULT_STATE, ...prepared,
-      profile: { ...DEFAULT_STATE.profile, ...prepared.profile },
-      settings: { ...DEFAULT_STATE.settings, ...prepared.settings },
-      plan: migratePlan({ ...DEFAULT_STATE.plan, ...prepared.plan }),
+      ...DEFAULT_STATE, ...restored,
+      profile: { ...DEFAULT_STATE.profile, ...restored.profile },
+      plan: migratePlan({ ...DEFAULT_STATE.plan, ...restored.plan }),
     })
     setCustomCatalog(prepared.customCatalog || [])
     setPlanImage(blobs.planImage)
@@ -397,7 +406,7 @@ export function StoreProvider({ children }) {
       if (!fileId) {
         // first ever sync for this account: create the file from local data
         const blobs = await readLocalBlobs()
-        const payload = { savedAt: nowIso(), version: APP_VERSION, state: latest.current.state, blobs }
+        const payload = { savedAt: nowIso(), version: APP_VERSION, state: stripSecrets(latest.current.state), blobs }
         const created = await createSyncFile(JSON.stringify(payload))
         next = { fileId: created.id, remoteVersion: created.version }
       } else if (info.version !== meta.remoteVersion || dirty.current) {
@@ -405,12 +414,14 @@ export function StoreProvider({ children }) {
         const local = await readLocalBlobs()
         if (!remote?.state) {
           // unreadable remote: this device's copy becomes the file
-          const payload = { savedAt: nowIso(), version: APP_VERSION, state: latest.current.state, blobs: local }
+          const payload = { savedAt: nowIso(), version: APP_VERSION, state: stripSecrets(latest.current.state), blobs: local }
           const up = await updateSyncFile(fileId, JSON.stringify(payload))
           next = { fileId, remoteVersion: up.version }
         } else {
           const localState = latest.current.state
-          const { state: merged, planFromLocal } = mergeStates(localState, remote.state)
+          const { state: mergedRaw, planFromLocal } = mergeStates(localState, remote.state)
+          // this device's API keys stay put and never ride along to Drive
+          const merged = keepDeviceSecrets(mergedRaw, localState.settings, remote.state.settings)
           const rb = remote.blobs || {}
 
           const remotePlan = rb.planImage || null
@@ -443,12 +454,14 @@ export function StoreProvider({ children }) {
 
           const sameMap = (a = {}, b = {}) =>
             Object.keys(a).length === Object.keys(b || {}).length && Object.keys(a).every(k => a[k] === b[k])
-          const contributed = differsFromRemote(merged, remote.state) ||
+          // compared without keys, so a sync file that still holds them
+          // counts as changed and gets rewritten clean
+          const contributed = differsFromRemote(stripSecrets(merged), remote.state) ||
             planImage !== remotePlan || !sameMap(icons, rb.icons) || !sameMap(photos, rb.photos) ||
             (model?.glb || null) !== (remoteModel?.glb || null) || (model?.light || null) !== (remoteModel?.light || null)
 
           if (contributed) {
-            const payload = { savedAt: nowIso(), version: APP_VERSION, state: merged, blobs }
+            const payload = { savedAt: nowIso(), version: APP_VERSION, state: stripSecrets(merged), blobs }
             const up = await updateSyncFile(fileId, JSON.stringify(payload))
             next = { fileId, remoteVersion: up.version }
           } else {
@@ -872,7 +885,8 @@ export function StoreProvider({ children }) {
 
     exportData: async () => {
       const blobs = { planImage, icons, photos, model: model.glb ? model : null }
-      return JSON.stringify({ version: APP_VERSION, savedAt: nowIso(), state, blobs }, null, 2)
+      // exports are files people move around: no API keys in them
+      return JSON.stringify({ version: APP_VERSION, savedAt: nowIso(), state: stripSecrets(state), blobs }, null, 2)
     },
     // parse + summarise a backup for the confirm step, without applying it
     readBackup: json => {
