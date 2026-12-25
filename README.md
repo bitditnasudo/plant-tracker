@@ -13,13 +13,16 @@ npm run build    # production build in dist/
 
 Deploy exactly like the budget app: `vercel` (the included `vercel.json` handles SPA routing).
 
-**API keys** live in `.env.local` (gitignored):
-`VITE_PERENUAL_KEY` (online plant search) and `VITE_GEMINI_KEY` (icon
-generation). They pre-fill the app automatically; the Account tab fields
-override them if set. Restart the dev server after editing `.env.local`.
-For a Vercel deploy, add them as environment variables in the dashboard —
-but note Vite embeds `VITE_*` values in the shipped JS, so keep a deployed
-app private if the keys matter.
+**API keys** (Perenual for online plant search, Gemini for icon generation)
+are entered in the Account tab on each device. They stay on that device:
+they are stripped from the Drive sync file, the daily snapshots and JSON
+exports (`src/lib/secrets.js`), and a backup or sync file never overwrites
+the keys a device already has. A new device needs the keys entered once.
+
+For `npm run dev` only, `.env.local` (gitignored) can pre-fill them with
+`VITE_PERENUAL_KEY` and `VITE_GEMINI_KEY`; restart the dev server after
+editing it. Production builds ignore these variables, so don't set them in
+Vercel (Vite would otherwise embed `VITE_*` values in the shipped JS).
 
 ## The three tabs
 
@@ -233,7 +236,7 @@ device (it is re-stamped as a fresh edit), and plants not in it are removed.
 **Account → Connect Google Drive** signs in with the same OAuth client as the
 Budget App (implicit redirect flow, `drive.file` scope — the app can only see
 files it created). Everything — plants, floor plan, zones, windows, icons,
-settings — syncs as one JSON file (`plant-tracker-sync.json`) inside a
+settings (except API keys) — syncs as one JSON file (`plant-tracker-sync.json`) inside a
 **PLANT TRACKER** folder in your Drive.
 
 How it behaves:
@@ -280,7 +283,7 @@ Connect Google Drive — it pulls your existing data. For a deployed copy
 (Vercel), first add the deployed URL to the OAuth client in Google Cloud
 Console: Authorized JavaScript origins (`https://YOUR-APP.vercel.app`) and
 redirect URIs (`https://YOUR-APP.vercel.app/auth/callback`), and set
-`VITE_GOOGLE_CLIENT_ID` (plus the other keys) in Vercel's env settings.
+`VITE_GOOGLE_CLIENT_ID` in Vercel's env settings.
 
 ## Project structure
 
@@ -292,6 +295,7 @@ src/
     schedule.js    — watering/misting/feeding/flush math + rain rules (+ tests)
     feeding.js     — cited feeding & flush rules per plant group (+ tests)
     merge.js       — multi-device merge: field stamps, care log, import (+ tests)
+    secrets.js     — keeps API keys out of sync, snapshots and exports (+ tests)
     weather.js     — Open-Meteo client (forecast, daily rain, geocoding)
     planFile.js    — PDF (pdf.js) / SVG / image → raster plan converter
     gemini.js      — icon generation (gemini-2.5-flash-image)
